@@ -16,6 +16,7 @@ import {
 } from './types';
 import { toDateStr } from './helpers';
 import { AnalyzerBase } from './analyzer-base';
+import { incrementMap, topN } from './collection-utils';
 import {
   resolveWorkspaceRoot,
   scanConfigFiles,
@@ -381,23 +382,23 @@ export class ConfigAnalyzer extends AnalyzerBase {
 
       // Mode distribution
       const modeCounts = new Map<string, number>();
-      for (const r of hReqs) { const m = r.agentMode || 'unknown'; modeCounts.set(m, (modeCounts.get(m) ?? 0) + 1); }
-      const modeDistribution = [...modeCounts.entries()].sort((a, b) => b[1] - a[1]).map(([mode, count]) => ({ mode, count }));
+      for (const r of hReqs) incrementMap(modeCounts, r.agentMode || 'unknown');
+      const modeDistribution = topN(modeCounts).map(([mode, count]) => ({ mode, count }));
 
       // Top models
       const modelCounts = new Map<string, number>();
-      for (const r of hReqs) { const m = r.modelId || 'unknown'; modelCounts.set(m, (modelCounts.get(m) ?? 0) + 1); }
-      const topModels = [...modelCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([model, count]) => ({ model, count }));
+      for (const r of hReqs) incrementMap(modelCounts, r.modelId || 'unknown');
+      const topModels = topN(modelCounts, 5).map(([model, count]) => ({ model, count }));
 
       // Top tools
       const toolCounts = new Map<string, number>();
-      for (const r of hReqs) for (const t of r.toolsUsed) { toolCounts.set(t, (toolCounts.get(t) ?? 0) + 1); }
-      const topTools = [...toolCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([tool, count]) => ({ tool, count }));
+      for (const r of hReqs) for (const t of r.toolsUsed) incrementMap(toolCounts, t);
+      const topTools = topN(toolCounts, 5).map(([tool, count]) => ({ tool, count }));
 
       // Top referenced files
       const fileCounts = new Map<string, number>();
-      for (const r of hReqs) for (const rf of r.referencedFiles) { fileCounts.set(rf, (fileCounts.get(rf) ?? 0) + 1); }
-      const topReferencedFiles = [...fileCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([file, count]) => ({ file, count }));
+      for (const r of hReqs) for (const rf of r.referencedFiles) incrementMap(fileCounts, rf);
+      const topReferencedFiles = topN(fileCounts, 5).map(([file, count]) => ({ file, count }));
 
       result[harness] = {
         harness,

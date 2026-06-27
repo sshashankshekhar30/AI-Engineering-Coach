@@ -10,6 +10,7 @@ import { registerAllBuiltinRules, loadPersonalRules, registerAllBuiltinMetrics }
 import { fillTemplate } from './rule-parser';
 import { parsePipeline, executePipeline, checkPipelineTrigger, resolveInheritance } from './rule-pipeline';
 import { isoWeek } from './helpers';
+import { incrementMap } from './collection-utils';
 
 registerAllBuiltinRules();
 registerAllBuiltinMetrics();
@@ -60,7 +61,7 @@ function recordValue(value: unknown): DetailRow | null {
 function addWeekCount(weekCounts: Map<string, number>, timestamp: number): void {
   if (timestamp <= 0) return;
   const wk = isoWeek(new Date(timestamp));
-  weekCounts.set(wk, (weekCounts.get(wk) || 0) + 1);
+  incrementMap(weekCounts, wk);
 }
 
 function collectWorkspaceStats(row: DetailRow): Record<string, number> {

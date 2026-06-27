@@ -11,6 +11,7 @@ import { Session, SessionRequest, ToolConfirmation } from './types';
 import { createRequest, createSession, detectDevcontainerFromRequests, extractSkillNameFromPath, ParseContext, prefetchCache } from './parser-shared';
 import { debugCore, warnCore } from './log';
 import { canonicalizeReasoningEffort, extractReasoningEffortFromModelId } from './helpers';
+import { incrementMap, getOrCreate } from './collection-utils';
 import { parseCLIEventsFile } from './parser-vscode-cli';
 import { parseCLIWorkspaceName, parseWorkspaceName, parseWorkspaceFolderPath, parseCLIWorkspaceFolderPath, readFile, reconstructFromJsonl, stripImageData } from './parser-vscode-files';
 
@@ -170,10 +171,9 @@ function processEditOperation(op: EditStateOperation, editLocIndex: ParseContext
   const reqId = op.requestId || '';
   const uri = op.uri?.external || '';
   if (!reqId || !uri) return;
-  if (!editLocIndex.has(reqId)) editLocIndex.set(reqId, new Map());
-  const fileMap = editLocIndex.get(reqId)!;
+  const fileMap = getOrCreate(editLocIndex, reqId, () => new Map<string, number>());
   const linesAdded = countLinesAdded(op.edits);
-  fileMap.set(uri, (fileMap.get(uri) || 0) + linesAdded);
+  incrementMap(fileMap, uri, linesAdded);
 }
 
 function processEditOperations(operations: EditStateOperation[] | undefined, editLocIndex: ParseContext['editLocIndex']): void {

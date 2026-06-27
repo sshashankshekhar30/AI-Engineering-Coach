@@ -8,6 +8,7 @@
 import { DateFilter, DailyActivity, WorkspaceBreakdown, WORK_TYPES, HarnessComparisonData, HarnessComparisonItem, StatsResult, CalendarActivityData, CalendarDay, Session, SessionRequest, ParserCoverageData, ParserPreviewData, ParserPreviewSample, FieldMeta, FieldCategory, HourlyDistribution, HeatmapData  } from './types';
 import { toDateStr, classifyWorkType } from './helpers';
 import { AnalyzerBase } from './analyzer-base';
+import { incrementMap, getOrCreate, topN, avgArray } from './collection-utils';
 
 /* ── Parser coverage field metadata ───────────────────────────────── */
 
@@ -148,10 +149,10 @@ export class DashboardAnalyzer extends AnalyzerBase {
     const sessMap = new Map<string, number>();
     const reqMap = new Map<string, number>();
     for (const s of this.filteredSessions(f)) {
-      sessMap.set(s.harness, (sessMap.get(s.harness) || 0) + 1);
-      reqMap.set(s.harness, (reqMap.get(s.harness) || 0) + s.requests.length);
+      incrementMap(sessMap, s.harness);
+      incrementMap(reqMap, s.harness, s.requests.length);
     }
-    const sorted = Array.from(sessMap.entries()).sort((a, b) => b[1] - a[1]);
+    const sorted = topN(sessMap);
     return {
       labels: sorted.map(([l]) => l),
       sessions: sorted.map(([l]) => sessMap.get(l) || 0),
@@ -192,10 +193,9 @@ export class DashboardAnalyzer extends AnalyzerBase {
         e.sessionIds.add(session.sessionId);
         e.workspaceNames.add(session.workspaceName);
       }
-      e.harnessReqs.set(harness, (e.harnessReqs.get(harness) || 0) + 1);
-      if (!e.harnessSessions.has(harness)) e.harnessSessions.set(harness, new Set());
-      if (session) e.harnessSessions.get(harness)!.add(session.sessionId);
-      e.harnessLoc.set(harness, (e.harnessLoc.get(harness) || 0) + rLoc);
+      incrementMap(e.harnessReqs, harness);
+      if (session) getOrCreate(e.harnessSessions, harness, () => new Set()).add(session.sessionId);
+      incrementMap(e.harnessLoc, harness, rLoc);
     }
 
     const sorted = Array.from(dayMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
@@ -222,10 +222,10 @@ export class DashboardAnalyzer extends AnalyzerBase {
     for (const r of reqs) {
       const session = this.requestSessionMap.get(r);
       if (session) {
-        wsCount.set(session.workspaceName, (wsCount.get(session.workspaceName) || 0) + 1);
+        incrementMap(wsCount, session.workspaceName);
       }
     }
-    const sorted = Array.from(wsCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 20);
+    const sorted = topN(wsCount, 20);
     return { labels: sorted.map(([l]) => l), values: sorted.map(([, v]) => v) };
   }
 
@@ -285,9 +285,7 @@ export class DashboardAnalyzer extends AnalyzerBase {
       for (const r of s.requests) {
         if (r.timestamp == null) continue;
         const d = toDateStr(r.timestamp);
-        if (!dayHarness.has(d)) dayHarness.set(d, new Map());
-        const hMap = dayHarness.get(d)!;
-        hMap.set(s.harness, (hMap.get(s.harness) || 0) + 1);
+        incrementMap(getOrCreate(dayHarness, d, () => new Map<string, number>()), s.harness);
       }
     }
     const allDays = Array.from(dayHarness.keys()).sort();
@@ -330,18 +328,15 @@ export class DashboardAnalyzer extends AnalyzerBase {
   private getAverageElapsed(reqs: SessionRequest[]): number | null {
     const elapsedVals = reqs.flatMap(r => r.totalElapsed != null ? [r.totalElapsed] : []);
     if (elapsedVals.length === 0) return null;
-    return Math.round(elapsedVals.reduce((a, b) => a + b, 0) / elapsedVals.length);
+    return Math.round(avgArray(elapsedVals));
   }
 
   private getTopNamedCounts(items: string[]): Array<{ name: string; count: number }> {
     const counts = new Map<string, number>();
     for (const item of items) {
-      counts.set(item, (counts.get(item) || 0) + 1);
+      incrementMap(counts, item);
     }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([name, count]) => ({ name, count }));
+    return topN(counts, 5).map(([name, count]) => ({ name, count }));
   }
 
   /* ── Parser field-population matrix ──────────────────────────────── */
@@ -468,10 +463,8 @@ function computeFocusHeatmap(reqs: SessionRequest[]): number[][] {
     const wk = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`;
 
     const cellKey = `${dow}-${h}`;
-    if (!cellInstances.has(cellKey)) cellInstances.set(cellKey, new Map());
-    const weekMap = cellInstances.get(cellKey)!;
-    if (!weekMap.has(wk)) weekMap.set(wk, []);
-    weekMap.get(wk)!.push(minute);
+    const weekMap = getOrCreate(cellInstances, cellKey, () => new Map<string, number[]>());
+    getOrCreate(weekMap, wk, () => [] as number[]).push(minute);
   }
 
   const focus = makeWeekHourGrid();

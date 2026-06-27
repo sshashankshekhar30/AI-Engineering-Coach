@@ -9,6 +9,7 @@ import { Session, SessionRequest, DateFilter, RecommendationResult, AntiPatternD
 import { toDateStr, normalizeModel, modelMultiplier } from './helpers';
 import { LONG_SESSION_REQS } from './constants';
 import { AnalyzerBase } from './analyzer-base';
+import { incrementMap, getOrCreate, topN, sumArray, avgArray } from './collection-utils';
 import {
   computeWeeklyTrend, computeWeeklyScores,
 } from './detectors';
@@ -155,10 +156,10 @@ export class PatternsAnalyzer extends AnalyzerBase {
       const ts = s.lastMessageDate || s.creationDate;
       if (ts == null) continue;
       const d = toDateStr(ts);
-      daySessionCounts.set(d, (daySessionCounts.get(d) || 0) + 1);
+      incrementMap(daySessionCounts, d);
     }
     const avgParallel = daySessionCounts.size > 0
-      ? Array.from(daySessionCounts.values()).reduce((a, b) => a + b, 0) / daySessionCounts.size : 0;
+      ? sumArray(Array.from(daySessionCounts.values())) / daySessionCounts.size : 0;
     const score = avgParallel >= 3 ? 100 : avgParallel >= 2 ? 70 : avgParallel >= 1.5 ? 40 : 20;
     return {
       checkId: 'parallelism', name: 'Parallelism', category: 'Productivity',
@@ -221,7 +222,7 @@ export class PatternsAnalyzer extends AnalyzerBase {
 
   private checkSessionSizeDistribution(sessions: Session[]): RecommendationResult {
     const sizes = sessions.map(s => s.requestCount);
-    const avg = sizes.length > 0 ? sizes.reduce((a, b) => a + b, 0) / sizes.length : 0;
+    const avg = avgArray(sizes);
     const singleReq = sizes.filter(s => s === 1).length;
     const ratio = sizes.length > 0 ? singleReq / sizes.length : 0;
     const score = avg >= 3 && avg <= 15 && ratio < 0.3 ? 100
@@ -390,13 +391,13 @@ export class PatternsAnalyzer extends AnalyzerBase {
       for (const codeBlock of [...request.aiCode, ...request.userCode]) {
         if (!codeBlock.language) continue;
         const language = codeBlock.language.toLowerCase();
-        langCounts.set(language, (langCounts.get(language) || 0) + codeBlock.loc);
+        incrementMap(langCounts, language, codeBlock.loc);
       }
       for (const file of request.editedFiles) {
         const ext = file.split('.').pop()?.toLowerCase();
         if (!ext) continue;
         const language = extToLang(ext);
-        if (language) langCounts.set(language, (langCounts.get(language) || 0) + 1);
+        if (language) incrementMap(langCounts, language);
       }
     }
     return Array.from(langCounts.entries())
@@ -410,8 +411,7 @@ export class PatternsAnalyzer extends AnalyzerBase {
     for (const request of reqs) {
       if (!request.timestamp) continue;
       const dayKey = toDateStr(request.timestamp);
-      if (!dayGroups.has(dayKey)) dayGroups.set(dayKey, []);
-      dayGroups.get(dayKey)!.push(request.timestamp);
+      getOrCreate(dayGroups, dayKey, () => [] as number[]).push(request.timestamp);
     }
 
     let totalMinutes = 0;
@@ -457,13 +457,10 @@ export class PatternsAnalyzer extends AnalyzerBase {
     for (const request of reqs) {
       for (const file of request.editedFiles) {
         const short = file.split('/').slice(-2).join('/');
-        fileCounts.set(short, (fileCounts.get(short) || 0) + 1);
+        incrementMap(fileCounts, short);
       }
     }
-    return Array.from(fileCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([file]) => file);
+    return topN(fileCounts, 3).map(([file]) => file);
   }
 
   private getEstimatedProjectLoc(reqs: SessionRequest[]): number {

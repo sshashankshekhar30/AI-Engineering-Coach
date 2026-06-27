@@ -9,6 +9,7 @@ import { DateFilter, CodeProductionData } from './types';
 import { toDateStr, fillDayRange, normalizeModel } from './helpers';
 import { LOC_COST_2010 } from './constants';
 import { AnalyzerBase } from './analyzer-base';
+import { incrementMap, getOrCreate } from './collection-utils';
 
 export class ProductionAnalyzer extends AnalyzerBase {
 
@@ -32,8 +33,8 @@ export class ProductionAnalyzer extends AnalyzerBase {
       for (const block of request.aiCode) {
         totalAiLoc += block.loc;
         aiBlocks++;
-        this.addProductionLoc(langAi, block.language, block.loc);
-        this.addProductionLoc(dailyAi, day, block.loc);
+        incrementMap(langAi, block.language, block.loc);
+        incrementMap(dailyAi, day, block.loc);
         this.addWorkspaceProductionLoc(wsAi, dailyWsAi, workspaceName, day, block.loc);
         this.addDailyGroupLoc(dailyModelAi, model, day, block.loc);
         this.addDailyGroupLoc(dailyHarnessAi, harness, day, block.loc);
@@ -50,8 +51,8 @@ export class ProductionAnalyzer extends AnalyzerBase {
       const harness = session?.harness || 'unknown';
       for (const [file, loc] of editLocs) {
         totalAiLoc += loc;
-        this.addProductionLoc(langAi, file.split('.').pop()?.toLowerCase() || 'unknown', loc);
-        if (day) this.addProductionLoc(dailyAi, day, loc);
+        incrementMap(langAi, file.split('.').pop()?.toLowerCase() || 'unknown', loc);
+        if (day) incrementMap(dailyAi, day, loc);
         this.addWorkspaceProductionLoc(wsAi, dailyWsAi, workspaceName, day, loc);
         if (day) {
           this.addDailyGroupLoc(dailyModelAi, model, day, loc);
@@ -117,19 +118,13 @@ export class ProductionAnalyzer extends AnalyzerBase {
     };
   }
 
-  private addProductionLoc(target: Map<string, number>, key: string, loc: number): void {
-    target.set(key, (target.get(key) || 0) + loc);
-  }
-
   private addDailyGroupLoc(
     groupMap: Map<string, Map<string, number>>,
     key: string,
     day: string,
     loc: number,
   ): void {
-    if (!groupMap.has(key)) groupMap.set(key, new Map());
-    const dayMap = groupMap.get(key)!;
-    dayMap.set(day, (dayMap.get(day) || 0) + loc);
+    incrementMap(getOrCreate(groupMap, key, () => new Map<string, number>()), day, loc);
   }
 
   private addWorkspaceProductionLoc(
@@ -140,9 +135,8 @@ export class ProductionAnalyzer extends AnalyzerBase {
     loc: number,
   ): void {
     if (!workspaceName) return;
-    this.addProductionLoc(wsAi, workspaceName, loc);
+    incrementMap(wsAi, workspaceName, loc);
     if (!day) return;
-    if (!dailyWsAi.has(workspaceName)) dailyWsAi.set(workspaceName, new Map());
-    this.addProductionLoc(dailyWsAi.get(workspaceName)!, day, loc);
+    incrementMap(getOrCreate(dailyWsAi, workspaceName, () => new Map<string, number>()), day, loc);
   }
 }
