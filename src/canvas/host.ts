@@ -89,13 +89,19 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
     }
   }
 
+  const SECURITY_HEADERS: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+  };
+
   function sendJson(res: ServerResponse, body: unknown): void {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
     res.end(JSON.stringify(body));
   }
 
   function sendStatus(res: ServerResponse, statusCode: number, message: string): void {
-    res.writeHead(statusCode, { 'Content-Type': 'text/plain' });
+    res.writeHead(statusCode, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS });
     res.end(message);
   }
 
@@ -147,8 +153,14 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
       return;
     }
 
+    const MAX_RPC_BODY = 1024 * 1024; // 1 MB
     const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
+    let bodySize = 0;
+    req.on('data', (c: Buffer) => {
+      bodySize += c.byteLength;
+      if (bodySize > MAX_RPC_BODY) { req.destroy(); sendStatus(res, 413, 'Payload Too Large'); return; }
+      chunks.push(c);
+    });
     req.on('end', () => {
       let id = '';
       try {
@@ -177,6 +189,7 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
+      ...SECURITY_HEADERS,
     });
     if (lastProgress) res.write(`data: ${JSON.stringify({ type: 'progress', ...lastProgress })}\n\n`);
     if (ready) res.write(`data: ${JSON.stringify({ type: 'dataReady', currentWorkspace })}\n\n`);
@@ -189,11 +202,11 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
     try {
       data = fs.readFileSync(file);
     } catch {
-      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.writeHead(404, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS });
       res.end('Not found');
       return;
     }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', ...SECURITY_HEADERS });
     res.end(data);
   }
 
@@ -203,7 +216,7 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
     if (req.method === 'POST' && url === '/rpc') return handleRpc(req, res);
     if (url === '/events') return handleEvents(req, res);
     if (url === '/' || url === '/index.html') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS });
       res.end(getCanvasHtml());
       return;
     }
@@ -211,7 +224,7 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
     if (url === '/app.js.map') return serveAsset(res, path.join(webviewDir, 'app.js.map'));
     if (url === '/styles.css') return serveAsset(res, path.join(webviewDir, 'styles.css'));
 
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.writeHead(404, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS });
     res.end('Not found');
   }
 
@@ -254,6 +267,7 @@ function getCanvasHtml(): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; require-trusted-types-for 'script'; trusted-types coach-html default;">
 <title>AI Engineer Coach</title>
 <style>${CANVAS_THEME_VARS}</style>
 <link href="/styles.css" rel="stylesheet">
