@@ -10,6 +10,7 @@
  * Re-exports schema and primitives for discovery UIs.
  */
 
+import { debugCore } from '../log';
 import { lex } from './lexer';
 import { parse } from './parser';
 import { evaluate } from './interpreter';
@@ -30,7 +31,8 @@ export function evaluateExpression(expr: string, ctx: Record<string, unknown>): 
     const tokens = lex(trimmed);
     const ast = parse(tokens);
     return evaluate(ast, ctx);
-  } catch {
+  } catch (e) {
+    debugCore('dsl', `Failed to evaluate expression: ${expr}`, e);
     return null;
   }
 }
@@ -48,7 +50,8 @@ export function compileFilter(expr: string): FilterFn {
   return (row: Record<string, unknown>) => {
     try {
       return !!evaluate(ast, row);
-    } catch {
+    } catch (e) {
+      debugCore('dsl', `Filter evaluation failed for expression: ${expr}`, e);
       return false;
     }
   };
@@ -73,7 +76,8 @@ export function compileTrigger(expr: string): TriggerFn {
         extra: emission.extra,
       };
       return !!evaluate(ast, ctx);
-    } catch {
+    } catch (e) {
+      debugCore('dsl', `Trigger evaluation failed for expression: ${expr}`, e);
       return false;
     }
   };

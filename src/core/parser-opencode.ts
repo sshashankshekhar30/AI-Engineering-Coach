@@ -20,6 +20,7 @@ import * as path from 'path';
 import { Session, SessionRequest } from './types';
 import { assertTrustedPath, createRequest, createSession, detectDevcontainerFromRequests } from './parser-shared';
 import { canonicalizeReasoningEffort, extractReasoningEffortFromModelId } from './helpers';
+import { debugCore } from './log';
 
 interface OcSession {
   id: string;
@@ -92,7 +93,8 @@ function readJsonSafe<T>(filePath: string): T | null {
   try {
     assertTrustedPath(filePath);
     return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as T;
-  } catch {
+  } catch (e) {
+    debugCore('parser-opencode', `Failed to read/parse ${filePath}`, e);
     return null;
   }
 }
@@ -106,8 +108,8 @@ function readAllJsonInDir<T>(dir: string): T[] {
       const data = readJsonSafe<T>(path.join(dir, e.name));
       if (data) results.push(data);
     }
-  } catch {
-    /* skip unreadable dirs */
+  } catch (e) {
+    debugCore('parser-opencode', `Cannot read directory ${dir}`, e);
   }
   return results;
 }

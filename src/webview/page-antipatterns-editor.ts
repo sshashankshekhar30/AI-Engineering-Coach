@@ -193,7 +193,9 @@ export function openRuleEditor(container: HTMLElement, existingRuleId: string | 
     rpc<{ source: string }>('getRuleSource', { ruleId: existingRuleId }).then(res => {
       markdownToForm(container, res.source);
       (container.querySelector('#rule-editor-raw') as HTMLTextAreaElement).value = res.source;
-    }).catch(() => {});
+    }).catch((e: unknown) => {
+      console.warn(`Failed to load rule source for ${existingRuleId}:`, e instanceof Error ? e.message : e);
+    });
   } else {
     (container.querySelector('#rule-editor-raw') as HTMLTextAreaElement).value = '';
   }

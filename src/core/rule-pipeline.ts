@@ -236,7 +236,9 @@ export function executePipeline(
       if (severityFn({ count, total, ratio, extra })) {
         dynamicSeverity = 'high';
       }
-    } catch { /* ignore severity expression errors */ }
+    } catch (e) {
+      warnCore('RulePipeline', `Severity expression failed for rule: ${pipeline.severityExpr}`, e);
+    }
   }
 
   return { count, total, ratio, examples, extra, dynamicSeverity, matchedRows: matched };
@@ -271,7 +273,8 @@ export function checkPipelineTrigger(
       ratio: emission.ratio,
       extra: emission.extra,
     });
-  } catch {
+  } catch (e) {
+    warnCore('RulePipeline', `Trigger check failed for expression: ${resolved}`, e);
     return emission.count > 0;
   }
 }

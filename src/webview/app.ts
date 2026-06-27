@@ -66,7 +66,7 @@ function refreshNavBadges(filter: DateFilter): void {
 
   void rpc<AntiPatternData>('getAntiPatterns', filter as Record<string, unknown>).then(d => {
     setBadge('badge-antipatterns', d.patterns.length);
-  }).catch(() => {});
+  }).catch(() => {/* best-effort */});
 
   void rpc<{ summary: { totalAiLoc: number } }>('getCodeProduction', filter as Record<string, unknown>).then(d => {
     const loc = d.summary.totalAiLoc;
@@ -74,7 +74,7 @@ function refreshNavBadges(filter: DateFilter): void {
       : loc >= 1_000 ? `${(loc / 1_000).toFixed(loc >= 10_000 ? 0 : 1)}K`
       : String(loc);
     setBadge('badge-output', label);
-  }).catch(() => {});
+  }).catch(() => {/* best-effort */});
 
 }
 
@@ -431,7 +431,9 @@ function onDataReady(currentWorkspace: string): void {
       }
     }
     updateToggleState();
-  }).catch(() => {});
+  }).catch((e: unknown) => {
+    console.warn('Failed to load workspaces:', e instanceof Error ? e.message : e);
+  });
 
   void rpc<string[]>('getHarnesses').then((harnesses) => {
     if (!harnessFilter) return;
@@ -440,7 +442,9 @@ function onDataReady(currentWorkspace: string): void {
     for (const h of harnesses) {
       harnessFilter.add(new Option(h, h));
     }
-  }).catch(() => {});
+  }).catch((e: unknown) => {
+    console.warn('Failed to load harnesses:', e instanceof Error ? e.message : e);
+  });
 
   void loadCapabilities().finally(() => {
     navigateTo(currentPage);

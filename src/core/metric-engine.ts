@@ -35,6 +35,7 @@ import {
   evaluateTemplate,
 } from './dsl/index';
 import { fillTemplate } from './rule-parser';
+import { debugCore } from './log';
 
 /* ================================================================== */
 /*  Metric Definition (parsed from .metric.md)                        */
@@ -596,8 +597,8 @@ function parseTestCases(body: string): TestCase[] {
         const expect = expectMatch[1].toLowerCase() as 'flagged' | 'clean';
         cases.push({ input, expect });
       }
-    } catch {
-      // Skip unparseable test cases
+    } catch (e) {
+      debugCore('MetricEngine', `Failed to parse test case at block ${i}`, e);
     }
   }
 

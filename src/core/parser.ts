@@ -398,7 +398,8 @@ async function processWorkspaces(
               requests: runningRequests,
             });
           });
-        } catch {
+        } catch (e) {
+          runtimeDebug('parser', `workspace-parse-failed wsId=${wsId}`, e);
           lastWsName = wsId;
         }
         const elapsed = Date.now() - start;

@@ -178,7 +178,8 @@ function parseAssistantReply(turns: XcodeTurnRow[], index: number): { assistantC
         .join('\n');
     }
     return { assistantContent, assistantData };
-  } catch {
+  } catch (e) {
+    console.debug(`Failed to parse assistant reply at index ${index}:`, e instanceof Error ? e.message : e);
     return { assistantContent: '', assistantData: null };
   }
 }
@@ -358,7 +359,10 @@ export async function parseXcodeDatabasesAsync(xcodeBase: string): Promise<Sessi
 
   // Check sqlite3 is available (neutral cwd — see note on the sync variant).
   try { execFileSync('sqlite3', ['--version'], { encoding: 'utf-8', ...SQLITE_PROBE_OPTS }); }
-  catch { return sessions; }
+  catch (e) {
+    console.debug('sqlite3 not available, skipping async Xcode parsing:', e instanceof Error ? e.message : e);
+    return sessions;
+  }
 
   for (const dbPath of dbFiles) {
     let conversations: XcodeConversationRow[];
@@ -366,7 +370,10 @@ export async function parseXcodeDatabasesAsync(xcodeBase: string): Promise<Sessi
       const raw = await sqliteQueryAsync(dbPath, 'SELECT id, title, createdAt, updatedAt FROM Conversation');
       if (!raw.trim()) continue;
       conversations = JSON.parse(raw) as XcodeConversationRow[];
-    } catch { continue; }
+    } catch (e) {
+      console.debug(`Failed to parse conversations from ${dbPath}:`, e instanceof Error ? e.message : e);
+      continue;
+    }
 
     for (const conv of conversations) {
       if (!/^[\w-]+$/.test(conv.id)) continue;
@@ -374,7 +381,10 @@ export async function parseXcodeDatabasesAsync(xcodeBase: string): Promise<Sessi
       let turns: XcodeTurnRow[];
       try {
         turns = await sqliteQueryTurnsAsync(dbPath, conv.id);
-      } catch { continue; }
+      } catch (e) {
+        console.debug(`Failed to parse turns for conversation ${conv.id}:`, e instanceof Error ? e.message : e);
+        continue;
+      }
 
       const session = buildXcodeSession(conv, turns);
       if (session) sessions.push(session);

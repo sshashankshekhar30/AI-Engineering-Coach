@@ -221,7 +221,9 @@ function refreshTabBadges(filter: DateFilter): void {
   rpc<{ mcpServers: { isSdlcRelevant: boolean }[] }>('getSdlcToolAnalysis', filter as Record<string, unknown>).then(d => {
     const relevant = d.mcpServers.filter(s => s.isSdlcRelevant).length;
     setBadgeText('lu-badge-sdlc', relevant);
-  }).catch(() => {/* best-effort */});
+  }).catch((e: unknown) => {
+    console.warn('SDLC tool analysis failed:', e instanceof Error ? e.message : e);
+  });
 }
 
 function setBadgeText(id: string, value: string | number): void {
