@@ -155,7 +155,8 @@ export async function renderImageGallery(container: HTMLElement, currentFilter: 
       if (images.length === 0) noImageSet.add(requestId);
       else confirmedImageSet.add(requestId);
       return images;
-    } catch {
+    } catch (e: unknown) {
+      console.warn(`Failed to load images for request ${requestId}:`, e instanceof Error ? e.message : e);
       imageCache.set(requestId, []);
       noImageSet.add(requestId);
       return [];

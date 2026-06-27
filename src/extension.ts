@@ -149,7 +149,9 @@ export function activate(context: vscode.ExtensionContext) {
     try {
       const reg = await import('./core/detector-registry');
       reg.invalidateDetectorRegistry();
-    } catch { /* ignore */ }
+    } catch (e) {
+      runtimeDebug('extension', 'detector-registry-invalidation-failed', e);
+    }
     const { DashboardPanel } = await loadPanelModule();
     DashboardPanel.current?.reload(true);
   }
@@ -165,7 +167,9 @@ export function activate(context: vscode.ExtensionContext) {
         try {
           const reg = await import('./core/detector-registry');
           reg.invalidateDetectorRegistry();
-        } catch { /* ignore */ }
+        } catch (e) {
+          runtimeDebug('extension', 'detector-registry-invalidation-failed', e);
+        }
         const { DashboardPanel } = await loadPanelModule();
         DashboardPanel.current?.reload(true);
       })();

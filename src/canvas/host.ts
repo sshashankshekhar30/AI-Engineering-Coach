@@ -231,7 +231,9 @@ export function createCanvasHost(options: CanvasHostOptions): CanvasHost {
         broadcast({ type: 'dataReady', currentWorkspace });
         try {
           await analyzer.warmUp();
-        } catch { /* warm-up is best effort */ }
+        } catch (e) {
+          console.debug('Canvas warm-up failed:', e instanceof Error ? e.message : e);
+        }
       } catch (error: unknown) {
         broadcast({ type: 'progress', phase: -1, pct: 0, detail: error instanceof Error ? error.message : 'Failed to load sessions' });
       }

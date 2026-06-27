@@ -23,6 +23,7 @@ import { StringDecoder } from 'string_decoder';
 import { ModelUsage, Session, SessionRequest } from './types';
 import { assertTrustedPath, createRequest, createSession, detectDevcontainerFromRequests, extractSkillNameFromPath, extractSkillPathsFromText } from './parser-shared';
 import { canonicalizeReasoningEffort, extractReasoningEffortFromModelId } from './helpers';
+import { debugCore } from './log';
 
 interface CodexLine {
   type: string;
@@ -99,7 +100,8 @@ function parseCodexLine(rawLine: string): CodexLine | null {
       timestamp,
       payload: recordValue(parsed.payload),
     };
-  } catch {
+  } catch (e) {
+    debugCore('parser-codex', `Failed to parse JSONL line`, e);
     return null;
   }
 }
@@ -484,8 +486,8 @@ function findAllJsonlFiles(dir: string): string[] {
         result.push(full);
       }
     }
-  } catch {
-    /* skip unreadable dirs */
+  } catch (e) {
+    debugCore('parser-codex', `Cannot read directory ${dir}`, e);
   }
   return result;
 }
@@ -501,7 +503,8 @@ function parseCodexSessionFile(filePath: string): Session | null {
       parsedLineCount++;
       handleCodexLine(line, state, meta);
     });
-  } catch {
+  } catch (e) {
+    debugCore('parser-codex', `Failed to read session file ${filePath}`, e);
     return null;
   }
 

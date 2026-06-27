@@ -1179,8 +1179,8 @@ function wireRuleThresholdInputs(content: HTMLElement, ruleId: string, currentFi
         if (stats) {
           render(renderRulePreviewStats(preview), stats);
         }
-      } catch {
-        /* ignore */
+      } catch (e: unknown) {
+        console.warn(`Failed to update rule threshold for ${ruleId}:`, e instanceof Error ? e.message : e);
       }
     }));
   }

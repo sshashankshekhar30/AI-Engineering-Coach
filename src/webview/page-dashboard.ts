@@ -413,13 +413,16 @@ async function loadDashSkills(currentFilter: DateFilter): Promise<void> {
             })),
           } as Record<string, unknown>);
           catalogMatches = triaged.items || [];
-        } catch { /* catalog triage failed */ }
+        } catch (e: unknown) {
+          console.warn('Catalog triage failed:', e instanceof Error ? e.message : e);
+        }
       }
     }
 
     setSkillCache({ clusters, triaged: triagedResults, catalogMatches, timestamp: Date.now() }, currentFilter);
     renderSkillResults(triagedResults, clusters, catalogMatches);
-  } catch {
+  } catch (e: unknown) {
+    console.warn('Skill scan failed:', e instanceof Error ? e.message : e);
     render(html`<p style="color:var(--text-muted);margin:0;font-size:13px;">Scan failed. Try again later.</p>`, contentEl);
   }
 }

@@ -360,7 +360,9 @@ export async function renderShareCard(container: HTMLElement, filter: DateFilter
         });
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         showToast('Image copied! Paste it in your LinkedIn post.');
-      } catch { /* ignore clipboard errors */ }
+      } catch (e: unknown) {
+        console.warn('Clipboard copy failed:', e instanceof Error ? e.message : e);
+      }
       openUrl(getLinkedInShareUrl(shareCtx));
     })();
   });

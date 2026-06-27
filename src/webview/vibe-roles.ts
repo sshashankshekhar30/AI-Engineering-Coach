@@ -89,7 +89,8 @@ export async function updateVibeRole(filter: DateFilter): Promise<void> {
         <span class="vibe-role-reason">${reason}</span>
       </span>
     `, el);
-  } catch {
+  } catch (e: unknown) {
+    console.warn('Vibe role computation failed:', e instanceof Error ? e.message : e);
     el.style.display = 'none';
   }
 }
