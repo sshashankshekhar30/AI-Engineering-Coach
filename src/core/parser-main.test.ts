@@ -376,6 +376,123 @@ describe('parseAllLogsAsyncDetailed', () => {
 
     expect(progress).toContain('Loaded from memory');
   });
+
+  it('returns cached data on disk-cache hit when memory cache misses', async () => {
+    const cachedResult = makeResult();
+    cachedResult.sessions.push(makeSession({ harness: 'VS Code' }));
+    const currentMetas = { '/logs/ws-1': { chatCount: 1, chatMaxMtime: 1, editCount: 0, editMaxMtime: 0 } };
+
+    vi.mocked(getMemoryCache).mockReturnValue(null);
+    vi.mocked(computeDirMetasAsync).mockResolvedValue(currentMetas);
+    vi.mocked(loadCacheData).mockResolvedValue({
+      result: cachedResult,
+      dirMetas: { '/logs/ws-1': { chatCount: 1, chatMaxMtime: 1, editCount: 0, editMaxMtime: 0 } },
+    });
+
+    const parsed = await parseAllLogsAsyncDetailed(['/logs']);
+
+    expect(parsed.result).toBe(cachedResult);
+    expect(setMemoryCache).toHaveBeenCalledWith(cachedResult, currentMetas);
+  });
+
+  it('refreshes external harnesses on disk-cache hit', async () => {
+    const cachedResult = makeResult();
+    cachedResult.sessions.push(
+      makeSession({ sessionId: 'kept', harness: 'VS Code' }),
+      makeSession({ sessionId: 'claude', harness: 'Claude' }),
+    );
+
+    vi.mocked(getMemoryCache).mockReturnValue(null);
+    vi.mocked(loadCacheData).mockResolvedValue({
+      result: cachedResult,
+      dirMetas: {},
+    });
+
+    const parsed = await parseAllLogsAsyncDetailed(['/logs']);
+
+    expect(parsed.result.sessions.map(s => s.sessionId)).toEqual(['kept']);
+    expect(collectExternalHarnessesAsync).toHaveBeenCalled();
+  });
+
+  it('reports loaded-from-cache progress on disk-cache hit', async () => {
+    const progress: string[] = [];
+    const cachedResult = makeResult();
+    cachedResult.sessions.push(makeSession());
+
+    vi.mocked(getMemoryCache).mockReturnValue(null);
+    vi.mocked(loadCacheData).mockResolvedValue({
+      result: cachedResult,
+      dirMetas: {},
+    });
+
+    await parseAllLogsAsyncDetailed(['/logs'], (update) => {
+      progress.push(update.detail ?? '');
+    });
+
+    expect(progress).toContain('Loaded from cache');
+  });
+
+  it('falls through to cold parse when disk cache has stale dirs', async () => {
+    const cachedResult = makeResult();
+    cachedResult.sessions.push(makeSession());
+    const currentMetas = { '/logs/ws-1': { chatCount: 2, chatMaxMtime: 200, editCount: 0, editMaxMtime: 0 } };
+
+    vi.mocked(getMemoryCache).mockReturnValue(null);
+    vi.mocked(computeDirMetasAsync).mockResolvedValue(currentMetas);
+    // First loadCacheData for disk-cache check returns stale, second returns null for partial cache
+    vi.mocked(loadCacheData).mockResolvedValue(null);
+    vi.mocked(findStaleDirs).mockReturnValue({
+      stale: new Set(['/logs/ws-1']),
+      removed: new Set(),
+    });
+
+    await parseAllLogsAsyncDetailed(['/logs/vscode']);
+
+    // Should fall through to cold parse
+    expect(scanVsCodeDirs).toHaveBeenCalled();
+  });
+
+  it('performs partial re-parse when disk cache has some stale dirs', async () => {
+    const cachedResult = makeResult();
+    const keptSession = makeSession({ sessionId: 'fresh', workspaceId: 'ws-fresh', harness: 'VS Code' });
+    const staleSession = makeSession({ sessionId: 'stale', workspaceId: 'ws-stale', harness: 'VS Code' });
+    cachedResult.sessions.push(keptSession, staleSession);
+    cachedResult.workspaces.set('ws-fresh', { id: 'ws-fresh', name: 'Fresh', path: '/logs' });
+    cachedResult.workspaces.set('ws-stale', { id: 'ws-stale', name: 'Stale', path: '/logs' });
+
+    const currentMetas = {
+      '/logs/ws-fresh': { chatCount: 1, chatMaxMtime: 100, editCount: 0, editMaxMtime: 0 },
+      '/logs/ws-stale': { chatCount: 2, chatMaxMtime: 200, editCount: 0, editMaxMtime: 0 },
+    };
+    const cachedMetas = {
+      '/logs/ws-fresh': { chatCount: 1, chatMaxMtime: 100, editCount: 0, editMaxMtime: 0 },
+      '/logs/ws-stale': { chatCount: 1, chatMaxMtime: 150, editCount: 0, editMaxMtime: 0 },
+    };
+
+    vi.mocked(getMemoryCache).mockReturnValue(null);
+    vi.mocked(computeDirMetasAsync).mockResolvedValue(currentMetas);
+    // Disk cache check (first call) fails due to stale
+    vi.mocked(findStaleDirs)
+      .mockReturnValueOnce({ stale: new Set(['/logs/ws-stale']), removed: new Set() })  // disk check
+      .mockReturnValueOnce({ stale: new Set(['/logs/ws-stale']), removed: new Set() }); // partial re-parse
+
+    vi.mocked(loadCacheData).mockResolvedValue({
+      result: cachedResult,
+      dirMetas: cachedMetas,
+    });
+
+    await parseAllLogsAsyncDetailed(['/logs/vscode']);
+
+    // Should re-parse the stale workspace
+    expect(processWorkspaceEntryAsync).toHaveBeenCalledWith(
+      '/logs', 'ws-stale', 'VS Code',
+      expect.any(Object),
+    );
+    // Should strip and save cache
+    expect(stripSessionsForMemory).toHaveBeenCalled();
+    expect(setMemoryCache).toHaveBeenCalled();
+    expect(saveCacheData).toHaveBeenCalled();
+  });
 });
 
 describe('clearCache', () => {
