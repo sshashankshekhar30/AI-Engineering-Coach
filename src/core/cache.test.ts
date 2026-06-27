@@ -229,4 +229,130 @@ describe('sidebar stats', () => {
     expect(loaded!.harnesses).toContain('Local Agent');
     expect(loaded!.savedAt).toBe(stats.savedAt);
   });
+
+  it('loadSidebarStats returns null when file does not exist', () => {
+    clearCache();
+    const loaded = loadSidebarStats();
+    expect(loaded).toBeNull();
+  });
+});
+
+describe('clearCache', () => {
+  it('clears memory cache, disk cache files, and sidebar stats', () => {
+    const result: ParseResult = {
+      workspaces: new Map(),
+      sessions: [],
+      editLocIndex: new Map(),
+      sessionSourceIndex: new Map(),
+    };
+    setMemoryCache(result, {});
+    expect(getMemoryCache()).not.toBeNull();
+
+    clearCache();
+
+    expect(getMemoryCache()).toBeNull();
+  });
+
+  it('does not throw when cache files do not exist', () => {
+    clearCache();
+    expect(() => clearCache()).not.toThrow();
+  });
+});
+
+describe('stripSessionsForMemory edge cases', () => {
+  it('handles sessions with multiple requests', () => {
+    const session = createSession({
+      sessionId: 's-multi',
+      workspaceId: 'ws-multi',
+      workspaceName: 'workspace',
+      harness: 'Local Agent',
+      requests: [
+        createRequest({ requestId: 'r1', messageText: 'x'.repeat(600), responseText: 'y'.repeat(100) }),
+        createRequest({ requestId: 'r2', messageText: 'short', responseText: 'also short' }),
+      ],
+    });
+    stripSessionsForMemory([session]);
+
+    expect(session.requests[0].messageText.length).toBe(500);
+    expect(session.requests[0].responseText).toBe('');
+    expect(session.requests[1].messageText).toBe('short');
+    expect(session.requests[1].responseText).toBe('');
+  });
+
+  it('handles empty sessions array', () => {
+    expect(() => stripSessionsForMemory([])).not.toThrow();
+  });
+});
+
+describe('computeDirMetas edge cases', () => {
+  it('returns empty for an empty logsDirs array', () => {
+    const metas = computeDirMetas([]);
+    expect(Object.keys(metas)).toHaveLength(0);
+  });
+
+  it('handles workspace directories without chatSessions or editingSessions', () => {
+    const logsDir = makeTempDir();
+    const wsDir = path.join(logsDir, 'workspace-bare');
+    fs.mkdirSync(wsDir, { recursive: true });
+
+    const metas = computeDirMetas([logsDir]);
+    expect(metas[wsDir]).toBeDefined();
+    expect(metas[wsDir].chatCount).toBe(0);
+    expect(metas[wsDir].editCount).toBe(0);
+  });
+});
+
+describe('computeDirMetasAsync edge cases', () => {
+  it('handles non-existent paths gracefully', async () => {
+    const metas = await computeDirMetasAsync(['/non/existent/path']);
+    expect(Object.keys(metas)).toHaveLength(0);
+  });
+
+  it('handles empty logsDirs array', async () => {
+    const metas = await computeDirMetasAsync([]);
+    expect(Object.keys(metas)).toHaveLength(0);
+  });
+
+  it('processes multiple workspace dirs', async () => {
+    const logsDir = makeTempDir();
+    const wsDir1 = path.join(logsDir, 'ws1');
+    const wsDir2 = path.join(logsDir, 'ws2');
+    fs.mkdirSync(path.join(wsDir1, 'chatSessions'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir2, 'chatSessions'), { recursive: true });
+    fs.writeFileSync(path.join(wsDir1, 'chatSessions', 'a.json'), '{}');
+    fs.writeFileSync(path.join(wsDir2, 'chatSessions', 'b.json'), '{}');
+    fs.writeFileSync(path.join(wsDir2, 'chatSessions', 'c.json'), '{}');
+
+    const metas = await computeDirMetasAsync([logsDir]);
+    expect(metas[wsDir1].chatCount).toBe(1);
+    expect(metas[wsDir2].chatCount).toBe(2);
+  });
+});
+
+describe('findStaleDirs edge cases', () => {
+  it('returns empty sets when current and cached are identical', () => {
+    const metas: DirMetas = {
+      '/ws1': { chatCount: 1, chatMaxMtime: 100, editCount: 0, editMaxMtime: 0 },
+    };
+    const { stale, removed } = findStaleDirs(metas, { ...metas });
+    expect(stale.size).toBe(0);
+    expect(removed.size).toBe(0);
+  });
+
+  it('returns empty sets when both are empty', () => {
+    const { stale, removed } = findStaleDirs({}, {});
+    expect(stale.size).toBe(0);
+    expect(removed.size).toBe(0);
+  });
+
+  it('detects changes to editCount', () => {
+    const current: DirMetas = {
+      '/ws1': { chatCount: 1, chatMaxMtime: 100, editCount: 2, editMaxMtime: 200 },
+    };
+    const cached: DirMetas = {
+      '/ws1': { chatCount: 1, chatMaxMtime: 100, editCount: 1, editMaxMtime: 100 },
+    };
+    const { stale } = findStaleDirs(current, cached);
+    expect(stale.has('/ws1')).toBe(true);
+  });
 });
