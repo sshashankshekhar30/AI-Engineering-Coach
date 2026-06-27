@@ -19,6 +19,7 @@ import {
   PROMPT_MATURITY_SAMPLE_SIZE,
 } from './constants';
 import { AnalyzerBase } from './analyzer-base';
+import { incrementMap, getOrCreate, topN, sortedKeys, sumArray, avgArray } from './collection-utils';
 
 /* ════════════════════════════════════════════════════════════════════
    Intent classification helpers
@@ -134,8 +135,8 @@ function trendDirection(values: number[]): 'stable' | 'increasing' | 'decreasing
   const recent = values.slice(-3);
   const older = values.slice(-6, -3);
   if (older.length === 0) return 'stable';
-  const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length;
-  const olderAvg = older.reduce((a, b) => a + b, 0) / older.length;
+  const recentAvg = avgArray(recent);
+  const olderAvg = avgArray(older);
   const change = olderAvg > 0 ? (recentAvg - olderAvg) / olderAvg : 0;
   if (change > 0.2) return 'increasing';
   if (change < -0.2) return 'decreasing';
@@ -192,7 +193,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
         if (!langFirstSeen.has(l)) langFirstSeen.set(l, week);
       }
       for (const l of langs) {
-        langWeekCount.set(l, (langWeekCount.get(l) || 0) + 1);
+        incrementMap(langWeekCount, l);
         seenBefore.add(l);
       }
       weeklyData.push({ week, languages: langs, newLanguages: newLangs });
@@ -212,7 +213,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
     return {
       weeklyLanguages: weeklyData,
       totalLanguagesEncountered: seenBefore.size,
-      totalNewLanguagesLearned: newLangCounts.reduce((a, b) => a + b, 0),
+      totalNewLanguagesLearned: sumArray(newLangCounts),
       velocityTrend: {
         labels: sortedWeeks,
         newLanguages: newLangCounts,
@@ -248,14 +249,11 @@ export class InsightsAnalyzer extends AnalyzerBase {
 
       if (ts != null) {
         const week = isoWeek(new Date(ts));
-        if (!weeklyBuckets.has(week)) {
-          weeklyBuckets.set(week, { Planning: 0, Implementation: 0, Debugging: 0, Review: 0, Exploration: 0 });
-        }
-        weeklyBuckets.get(week)![intent]++;
+        getOrCreate(weeklyBuckets, week, () => ({ Planning: 0, Implementation: 0, Debugging: 0, Review: 0, Exploration: 0 }))[intent]++;
       }
     }
 
-    const sortedWeeks = Array.from(weeklyBuckets.keys()).sort();
+    const sortedWeeks = sortedKeys(weeklyBuckets);
     const series: Record<SessionIntent, number[]> = { Planning: [], Implementation: [], Debugging: [], Review: [], Exploration: [] };
     for (const week of sortedWeeks) {
       const d = weeklyBuckets.get(week)!;
@@ -265,7 +263,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
     const avgByIntent: Record<SessionIntent, number> = {} as Record<SessionIntent, number>;
     for (const intent of SESSION_INTENTS) {
       const arr = reqsByIntent[intent];
-      avgByIntent[intent] = arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+      avgByIntent[intent] = Math.round(avgArray(arr));
     }
 
     return {
@@ -287,8 +285,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
       const ts = s.lastMessageDate || s.creationDate;
       if (ts == null) continue;
       const week = isoWeek(new Date(ts));
-      if (!weekBuckets.has(week)) weekBuckets.set(week, { spec: 0, unstructured: 0 });
-      const b = weekBuckets.get(week)!;
+      const b = getOrCreate(weekBuckets, week, () => ({ spec: 0, unstructured: 0 }));
       if (isSpecDriven(s)) b.spec++; else b.unstructured++;
     }
 
@@ -331,7 +328,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
       let sessionAiLoc = 0;
       const ts = s.lastMessageDate || s.creationDate;
       const week = ts != null ? isoWeek(new Date(ts)) : null;
-      if (week && !weekBuckets.has(week)) weekBuckets.set(week, { produced: 0, reviewed: 0 });
+      if (week) getOrCreate(weekBuckets, week, () => ({ produced: 0, reviewed: 0 }));
 
       for (let i = 0; i < s.requests.length; i++) {
         const r = s.requests[i];
@@ -360,7 +357,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
 
     const sortedWeeks = Array.from(weekBuckets.keys()).sort();
     const avgGap = reviewGaps.length > 0
-      ? Math.round(reviewGaps.reduce((a, b) => a + b, 0) / reviewGaps.length / 1000)
+      ? Math.round(avgArray(reviewGaps) / 1000)
       : 0;
 
     return {
@@ -389,7 +386,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
     const totalReqs = sortedWeeks.map(w => weekBuckets.get(w)!.total);
     const avgSessionLength = sortedWeeks.map(w => {
       const lengths = weekBuckets.get(w)!.sessionLengths;
-      return lengths.length > 0 ? Math.round(lengths.reduce((a, b) => a + b, 0) / lengths.length) : 0;
+      return Math.round(avgArray(lengths));
     });
     const currentStreak = this.getCurrentActiveDayStreak(reqs);
     const lateNightTrending = trendDirection(lateNightReqs);
@@ -452,16 +449,12 @@ export class InsightsAnalyzer extends AnalyzerBase {
     for (const r of reqs) {
       if (!r.timestamp) continue;
       const week = isoWeek(new Date(r.timestamp));
-      if (!weekScores.has(week)) weekScores.set(week, []);
       const hasFileRefs = r.referencedFiles.length > 0 || (r.variableKinds['file'] > 0);
       const hasCode = r.userCode.length > 0;
-      weekScores.get(week)!.push(gradePrompt(r.messageText, hasFileRefs, hasCode).total);
+      getOrCreate(weekScores, week, () => [] as number[]).push(gradePrompt(r.messageText, hasFileRefs, hasCode).total);
     }
-    const sortedWeeks = Array.from(weekScores.keys()).sort();
-    const weeklyScores = sortedWeeks.map(w => {
-      const arr = weekScores.get(w)!;
-      return Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
-    });
+    const sortedWeeks = sortedKeys(weekScores);
+    const weeklyScores = sortedWeeks.map(w => Math.round(avgArray(weekScores.get(w)!)));
 
     // Pick worst prompts as examples
     const samplePrompts = graded
@@ -487,8 +480,8 @@ export class InsightsAnalyzer extends AnalyzerBase {
     }
 
     const harnessCounts = new Map<string, number>();
-    for (const session of sessions) harnessCounts.set(session.harness, (harnessCounts.get(session.harness) || 0) + 1);
-    const sortedHarnesses = Array.from(harnessCounts.entries()).sort((a, b) => b[1] - a[1]);
+    for (const session of sessions) incrementMap(harnessCounts, session.harness);
+    const sortedHarnesses = topN(harnessCounts);
     const primaryHarness = sortedHarnesses[0][0];
     const allHarnesses = sortedHarnesses.map(([harness]) => harness);
     const featureMatrix = this.getMigrationFeatureMatrix();
@@ -583,8 +576,8 @@ export class InsightsAnalyzer extends AnalyzerBase {
     }
 
     const totalReqs = reqs.length;
-    const lateNightRate = totalReqs > 0 ? lateNightReqs.reduce((a, b) => a + b, 0) / totalReqs : 0;
-    const weekendRate = totalReqs > 0 ? weekendReqs.reduce((a, b) => a + b, 0) / totalReqs : 0;
+    const lateNightRate = totalReqs > 0 ? sumArray(lateNightReqs) / totalReqs : 0;
+    const weekendRate = totalReqs > 0 ? sumArray(weekendReqs) / totalReqs : 0;
     if (lateNightRate > BURNOUT_LATE_NIGHT_RATE) {
       alerts.push(`${(lateNightRate * 100).toFixed(0)}% of requests happen during late-night hours (${LATE_NIGHT_START}:00-${LATE_NIGHT_END}:00).`);
     }
@@ -639,7 +632,7 @@ export class InsightsAnalyzer extends AnalyzerBase {
       const ts = session.lastMessageDate || session.creationDate;
       if (ts == null) continue;
       const day = toDateStr(ts);
-      daySessions.set(day, (daySessions.get(day) || 0) + 1);
+      incrementMap(daySessions, day);
     }
     if (Array.from(daySessions.values()).some(count => count >= 2)) usedFeatures.add('Parallel Sessions');
     return usedFeatures;

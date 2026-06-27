@@ -8,6 +8,7 @@
 import { DateFilter, ConsumptionData, BurndownConfig, BurndownData, SKU_BUDGETS, AiCreditData, AiCreditBurndownData, Session, SessionRequest, ModelUsage, TokenCoverageData, TokenCoverageHarness, TokenCoverageWorkspace, TokenCoverageSession, TokenCoverageTimeline, TokenCoverageTimelineCell } from './types';
 import { toDateStr, normalizeModel, modelMultiplier, isoWeek, resolveTokens, tokenCostInCredits, fillDayRange, fillWeekRange, fillMonthRange } from './helpers';
 import { AnalyzerBase } from './analyzer-base';
+import { incrementMap, getOrCreate } from './collection-utils';
 
 /** Per-request billing token attribution.
  *
@@ -222,7 +223,7 @@ export class ConsumptionAnalyzer extends AnalyzerBase {
       const model = normalizeModel(r.modelId || 'untracked');
       const mult = modelMultiplier(model);
       defaultMultipliers[model] = mult;
-      modelTotals.set(model, (modelTotals.get(model) || 0) + 1);
+      incrementMap(modelTotals, model);
 
       const d = new Date(r.timestamp!);
       const day = toDateStr(r.timestamp!);
@@ -230,9 +231,7 @@ export class ConsumptionAnalyzer extends AnalyzerBase {
       const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
       for (const [mapRef, key] of [[dailyMap, day], [weeklyMap, week], [monthlyMap, month]] as const) {
-        if (!mapRef.has(key)) mapRef.set(key, new Map());
-        const inner = mapRef.get(key)!;
-        inner.set(model, (inner.get(model) || 0) + 1);
+        incrementMap(getOrCreate(mapRef, key, () => new Map<string, number>()), model);
       }
     }
 
@@ -531,21 +530,15 @@ export class ConsumptionAnalyzer extends AnalyzerBase {
       ? billing.totalInput + billing.output
       : billing.partialOutput;
     for (const [mapRef, key] of [[summary.dailyMap, day], [summary.weeklyMap, week]] as const) {
-      if (!mapRef.has(key)) mapRef.set(key, new Map());
-      const inner = mapRef.get(key)!;
-      inner.set(model, (inner.get(model) || 0) + totalTokens);
+      incrementMap(getOrCreate(mapRef, key, () => new Map<string, number>()), model, totalTokens);
     }
     // Accumulate total tokens (input + output) per workspace and per harness per day
     const session = this.requestSessionMap.get(request);
     const ws = session?.workspaceName || 'unknown';
-    if (!summary.dailyTokensByWorkspace.has(ws)) summary.dailyTokensByWorkspace.set(ws, new Map());
-    const wsDay = summary.dailyTokensByWorkspace.get(ws)!;
-    wsDay.set(day, (wsDay.get(day) || 0) + totalTokens);
+    incrementMap(getOrCreate(summary.dailyTokensByWorkspace, ws, () => new Map<string, number>()), day, totalTokens);
 
     const harness = session?.harness || 'unknown';
-    if (!summary.dailyTokensByHarness.has(harness)) summary.dailyTokensByHarness.set(harness, new Map());
-    const hDay = summary.dailyTokensByHarness.get(harness)!;
-    hDay.set(day, (hDay.get(day) || 0) + totalTokens);
+    incrementMap(getOrCreate(summary.dailyTokensByHarness, harness, () => new Map<string, number>()), day, totalTokens);
   }
 
   private buildAiCreditSeries(
@@ -755,8 +748,7 @@ export class ConsumptionAnalyzer extends AnalyzerBase {
         const tokens = (requestBilling?.totalInput ?? 0) + (requestBilling?.output ?? 0);
         dailyTokens.set(dayIdx + 1, (dailyTokens.get(dayIdx + 1) || 0) + tokens);
         const model = normalizeModel(request.modelId ?? 'unknown');
-        if (!dailyTokensByModel.has(model)) dailyTokensByModel.set(model, new Map());
-        const modelDay = dailyTokensByModel.get(model)!;
+        const modelDay = getOrCreate(dailyTokensByModel, model, () => new Map<number, number>());
         modelDay.set(dayIdx + 1, (modelDay.get(dayIdx + 1) || 0) + tokens);
       } else if (status === 'partial') {
         partialCount++;
@@ -1070,10 +1062,9 @@ export class ConsumptionAnalyzer extends AnalyzerBase {
     if (timestamp == null) return;
     const date = new Date(timestamp);
     const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    if (!timelineMap.has(harness)) timelineMap.set(harness, new Map());
-    const monthMap = timelineMap.get(harness)!;
-    if (!monthMap.has(month)) monthMap.set(month, { requests: 0, counted: 0, partial: 0, pending: 0, noData: 0 });
-    const cell = monthMap.get(month)!;
+    type TimelineCell = { requests: number; counted: number; partial: number; pending: number; noData: number };
+    const monthMap = getOrCreate(timelineMap, harness, () => new Map<string, TimelineCell>());
+    const cell = getOrCreate(monthMap, month, (): TimelineCell => ({ requests: 0, counted: 0, partial: 0, pending: 0, noData: 0 }));
     cell.requests++;
     if (status === 'complete') cell.counted++;
     else if (status === 'partial') cell.partial++;

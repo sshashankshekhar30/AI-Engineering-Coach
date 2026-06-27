@@ -8,6 +8,7 @@
 import { DateFilter, WorkflowCluster, WorkflowOptimizationData } from './types';
 import { AnalyzerBase } from './analyzer-base';
 import { toDateStr } from './helpers';
+import { incrementMap, getOrCreate, sumArray } from './collection-utils';
 
 /** Minimum prompt length to consider for clustering (skip trivial messages) */
 const MIN_PROMPT_LEN = 15;
@@ -179,11 +180,11 @@ export class WorkflowAnalyzer extends AnalyzerBase {
       // Average "correction turns": how many times the same session has a member in this cluster
       const sessionCounts = new Map<string, number>();
       for (const m of members) {
-        sessionCounts.set(m.sessionId, (sessionCounts.get(m.sessionId) || 0) + 1);
+        incrementMap(sessionCounts, m.sessionId);
       }
       const sessionsWithMultiple = [...sessionCounts.values()].filter(v => v > 1);
       const avgCorrectionTurns = sessionsWithMultiple.length > 0
-        ? sessionsWithMultiple.reduce((a, b) => a + b, 0) / sessionsWithMultiple.length
+        ? sumArray(sessionsWithMultiple) / sessionsWithMultiple.length
         : 0;
 
       // Pick diverse examples
@@ -223,8 +224,7 @@ export class WorkflowAnalyzer extends AnalyzerBase {
     const wsClusters = new Map<string, Set<string>>();
     for (const c of clusters) {
       for (const ws of c.workspaces) {
-        if (!wsClusters.has(ws)) wsClusters.set(ws, new Set());
-        wsClusters.get(ws)!.add(c.id);
+        getOrCreate(wsClusters, ws, () => new Set<string>()).add(c.id);
       }
     }
     const topWorkspaces = [...wsClusters.entries()]

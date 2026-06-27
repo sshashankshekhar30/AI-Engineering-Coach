@@ -11,6 +11,7 @@ import {
 } from './types';
 import { toDateStr, startOfDay, endOfDay, classifyWorkType, isoWeek } from './helpers';
 import { AnalyzerBase } from './analyzer-base';
+import { incrementMap, getOrCreate, sortedKeys, avgArray } from './collection-utils';
 
 export class TimelineAnalyzer extends AnalyzerBase {
 
@@ -186,7 +187,7 @@ export class TimelineAnalyzer extends AnalyzerBase {
       for (const request of session.requests) {
         if (request.timestamp == null) continue;
         const date = toDateStr(request.timestamp);
-        dateCountMap.set(date, (dateCountMap.get(date) || 0) + 1);
+        incrementMap(dateCountMap, date);
       }
     }
     return sortedDates.map(date => ({ date, count: dateCountMap.get(date) || 0 }));
@@ -209,7 +210,7 @@ function computeTimeDistribution(reqs: SessionRequest[]) {
     const dayKey = toDateStr(r.timestamp);
 
     hours[h]++;
-    dailyTotals.set(dayKey, (dailyTotals.get(dayKey) || 0) + 1);
+    incrementMap(dailyTotals, dayKey);
 
     if (dow === 0 || dow === 6) { weekendHours[h]++; weekendReqs++; }
     else { weekdayHours[h]++; weekdayReqs++; }
@@ -220,7 +221,7 @@ function computeTimeDistribution(reqs: SessionRequest[]) {
     else evening++;
   }
 
-  const sortedDays = Array.from(dailyTotals.keys()).sort();
+  const sortedDays = sortedKeys(dailyTotals);
   const weekendRatio = reqs.length > 0 ? weekendReqs / reqs.length : 0;
   const lateRatio = reqs.length > 0 ? lateNight / reqs.length : 0;
 
@@ -256,8 +257,7 @@ function computeDaySpans(reqs: SessionRequest[]) {
   for (const r of reqs) {
     if (!r.timestamp) continue;
     const dk = toDateStr(r.timestamp);
-    if (!dayGroups.has(dk)) dayGroups.set(dk, []);
-    dayGroups.get(dk)!.push(new Date(r.timestamp).getHours() + new Date(r.timestamp).getMinutes() / 60);
+    getOrCreate(dayGroups, dk, () => [] as number[]).push(new Date(r.timestamp).getHours() + new Date(r.timestamp).getMinutes() / 60);
   }
   const dayStartHours: number[] = [];
   const dayEndHours: number[] = [];
@@ -266,8 +266,8 @@ function computeDaySpans(reqs: SessionRequest[]) {
     dayStartHours.push(hrs[0]);
     dayEndHours.push(hrs[hrs.length - 1]);
   }
-  const avgStart = dayStartHours.length > 0 ? dayStartHours.reduce((a, b) => a + b, 0) / dayStartHours.length : 9;
-  const avgEnd = dayEndHours.length > 0 ? dayEndHours.reduce((a, b) => a + b, 0) / dayEndHours.length : 17;
+  const avgStart = avgArray(dayStartHours, 9);
+  const avgEnd = avgArray(dayEndHours, 17);
   return { avgStart, avgEnd, avgSpan: avgEnd - avgStart };
 }
 
@@ -282,7 +282,7 @@ function computeWeeklyVolume(reqs: SessionRequest[]) {
     else e.weekday++;
     weeklyVol.set(week, e);
   }
-  const sortedWeeks = Array.from(weeklyVol.keys()).sort();
+  const sortedWeeks = sortedKeys(weeklyVol);
   return {
     labels: sortedWeeks,
     weekday: sortedWeeks.map(w => weeklyVol.get(w)?.weekday || 0),

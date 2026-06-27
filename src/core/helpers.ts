@@ -111,8 +111,11 @@ export function fillMonthRange(months: string[]): string[] {
  *  while the effort value is captured separately via extractReasoningEffortFromModelId. */
 const EFFORT_SUFFIX_RE = /-(xhigh|extra-high|max|high|medium|med|low|minimal)$/;
 
-export function normalizeModel(modelId: string): string {
-  let m = modelId.trim();
+/** Shared first pass: strip vendor prefix, legacy suffixes, and normalise
+ *  Claude version numbers. Used by both `normalizeModel` and
+ *  `extractReasoningEffortFromModelId` to avoid duplicated logic. */
+function stripModelPrefixAndLegacy(raw: string): string {
+  let m = raw.trim();
   for (const prefix of ['copilot/', 'github.copilot-chat/', 'github/']) {
     if (m.startsWith(prefix)) { m = m.slice(prefix.length); break; }
   }
@@ -126,6 +129,11 @@ export function normalizeModel(modelId: string): string {
     m = m.replace(/-\d{8}$/, '');
     m = m.replace(/(\d)-(\d)/, '$1.$2');
   }
+  return m;
+}
+
+export function normalizeModel(modelId: string): string {
+  let m = stripModelPrefixAndLegacy(modelId);
   // Strip effort suffixes ONLY for known reasoning-capable families (avoid
   // false positives on models like gpt-5.4-mini or gemini-3-flash).
   if (EFFORT_BEARING_RE.test(m) && !NON_EFFORT_SUFFIXES_RE.test(m)) {
@@ -162,18 +170,9 @@ export function extractReasoningEffortFromModelId(
   modelId: string,
 ): 'max' | 'high' | 'medium' | 'low' | null {
   if (!modelId) return null;
-  // Strip vendor prefix and legacy suffixes (-thought/-preview/-latest) but
-  // NOT effort suffixes — those are what we want to detect here.
-  let key = modelId.trim();
-  for (const prefix of ['copilot/', 'github.copilot-chat/', 'github/']) {
-    if (key.startsWith(prefix)) { key = key.slice(prefix.length); break; }
-  }
-  key = key.replace(/-thought$/, '').replace(/-preview$/, '').replace(/-latest$/, '').toLowerCase();
-  // Same Claude API normalization as normalizeModel (date suffix + version dots).
-  if (key.startsWith('claude-')) {
-    key = key.replace(/-\d{8}$/, '');
-    key = key.replace(/(\d)-(\d)/, '$1.$2');
-  }
+  // Reuse shared normalization but do NOT strip effort suffixes — those are
+  // what we want to detect here.
+  const key = stripModelPrefixAndLegacy(modelId).toLowerCase();
   if (!EFFORT_BEARING_RE.test(key)) return null;
   if (NON_EFFORT_SUFFIXES_RE.test(key)) return null;
   if (key.endsWith('-xhigh') || key.endsWith('-extra-high') || key.endsWith('-max')) return 'max';

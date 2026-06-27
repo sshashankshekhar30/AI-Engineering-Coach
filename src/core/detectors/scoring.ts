@@ -5,6 +5,7 @@
 
 import { SessionRequest, PracticeGroup } from '../types';
 import { isoWeek } from '../helpers';
+import { incrementMap, getOrCreate, sortedKeys } from '../collection-utils';
 
 function promptQualityPenalty(request: SessionRequest): number {
   let penalty = 0;
@@ -62,9 +63,9 @@ export function computeWeeklyTrend(reqs: SessionRequest[]): { labels: string[]; 
     if (r.timestamp && new Date(r.timestamp).getHours() < 5) count++;
     const dow = new Date(r.timestamp).getDay();
     if (dow === 0 || dow === 6) count++;
-    if (count > 0) weekCounts.set(week, (weekCounts.get(week) || 0) + count);
+    if (count > 0) incrementMap(weekCounts, week, count);
   }
-  const sortedWeeks = Array.from(weekCounts.keys()).sort();
+  const sortedWeeks = sortedKeys(weekCounts);
   return {
     labels: sortedWeeks,
     counts: sortedWeeks.map(w => weekCounts.get(w) || 0),
@@ -78,11 +79,10 @@ export function computeWeeklyScores(reqs: SessionRequest[]): { labels: string[];
   for (const r of reqs) {
     if (!r.timestamp) continue;
     const week = isoWeek(new Date(r.timestamp));
-    if (!weekReqs.has(week)) weekReqs.set(week, []);
-    weekReqs.get(week)!.push(r);
+    getOrCreate(weekReqs, week, () => [] as SessionRequest[]).push(r);
   }
 
-  const sortedWeeks = Array.from(weekReqs.keys()).sort();
+  const sortedWeeks = sortedKeys(weekReqs);
 
   return {
     labels: sortedWeeks,

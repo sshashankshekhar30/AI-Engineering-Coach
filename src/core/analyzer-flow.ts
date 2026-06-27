@@ -13,6 +13,7 @@ import {
   FLOW_SHALLOW_SCORE,
 } from './constants';
 import { AnalyzerBase } from './analyzer-base';
+import { getOrCreate, sortedKeys, sumArray, avgArray } from './collection-utils';
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
 
@@ -79,10 +80,10 @@ export class FlowAnalyzer extends AnalyzerBase {
     const totalDays = days.length;
     const deepFlowDays = days.filter(d => d.flowLabel === 'deep').length;
     const allFollowUps = flowSessions.map(s => s.medianFollowUpSec);
-    const avgFollowUpSec = allFollowUps.length > 0 ? Math.round(allFollowUps.reduce((s, v) => s + v, 0) / allFollowUps.length) : 0;
+    const avgFollowUpSec = Math.round(avgArray(allFollowUps));
     const allBlocks = days.map(d => d.longestBlockMin);
-    const avgBlockMin = allBlocks.length > 0 ? Math.round(allBlocks.reduce((s, v) => s + v, 0) / allBlocks.length) : 0;
-    const overallFlowScore = days.length > 0 ? Math.round(days.reduce((s, d) => s + d.avgFlowScore, 0) / days.length) : 0;
+    const avgBlockMin = Math.round(avgArray(allBlocks));
+    const overallFlowScore = days.length > 0 ? Math.round(sumArray(days.map(d => d.avgFlowScore)) / days.length) : 0;
     const weeklyTrend = this.buildWeeklyTrend(days);
     const hourlyFlow = this.buildHourlyFlow(flowSessions);
     const suggestions = generateFlowSuggestions(days, flowSessions, hourlyFlow, overallFlowScore);
@@ -153,16 +154,14 @@ export class FlowAnalyzer extends AnalyzerBase {
   private buildFlowDays(flowSessions: FlowSession[]): FlowDay[] {
     const dayMap = new Map<string, FlowSession[]>();
     for (const flowSession of flowSessions) {
-      const arr = dayMap.get(flowSession.date) ?? [];
-      arr.push(flowSession);
-      dayMap.set(flowSession.date, arr);
+      getOrCreate(dayMap, flowSession.date, () => [] as FlowSession[]).push(flowSession);
     }
 
     const days = Array.from(dayMap.entries()).map(([date, daySessions]) => {
       const blocks = this.buildBlocks(daySessions);
       const longestBlockMin = Math.round(Math.max(...blocks.map(b => (b.end - b.start) / 60_000)));
-      const totalHours = Math.round(blocks.reduce((sum, block) => sum + (block.end - block.start), 0) / 3_600_000 * 10) / 10;
-      const avgFlowScore = Math.round(daySessions.reduce((sum, flowSession) => sum + flowSession.flowScore, 0) / daySessions.length);
+      const totalHours = Math.round(sumArray(blocks.map(b => b.end - b.start)) / 3_600_000 * 10) / 10;
+      const avgFlowScore = Math.round(avgArray(daySessions.map(s => s.flowScore)));
 
       return {
         date,
@@ -201,12 +200,11 @@ export class FlowAnalyzer extends AnalyzerBase {
     const weekMap = new Map<string, { total: number; count: number }>();
     for (const day of days) {
       const wk = isoWeek(new Date(day.date));
-      const entry = weekMap.get(wk) ?? { total: 0, count: 0 };
+      const entry = getOrCreate(weekMap, wk, () => ({ total: 0, count: 0 }));
       entry.total += day.avgFlowScore;
       entry.count++;
-      weekMap.set(wk, entry);
     }
-    const labels = Array.from(weekMap.keys()).sort();
+    const labels = sortedKeys(weekMap);
     const scores = labels.map(label => Math.round(weekMap.get(label)!.total / weekMap.get(label)!.count));
     return { labels, scores };
   }

@@ -22,6 +22,7 @@ import {
   WorkspaceContextSessionsData,
 } from './types';
 import { toDateStr } from './helpers';
+import { avgArray } from './collection-utils';
 import {
   CONTEXT_WINDOW_DEFAULT,
   CONTEXT_OPTIMAL_UTILIZATION,
@@ -58,7 +59,7 @@ export class ContextAnalyzer extends AnalyzerBase {
       const sessionTokens = this.estimateSessionTokens(s).filter(t => t > 0);
       if (sessionTokens.length < CONTEXT_MIN_TOKEN_REQUESTS) continue;
       const sessionCtx = this.estimateSessionContextWindow(s);
-      const avgUtil = sessionTokens.reduce((a, b) => a + b, 0) / sessionTokens.length / sessionCtx * 100;
+      const avgUtil = avgArray(sessionTokens) / sessionCtx * 100;
       avgUtils.push(avgUtil);
     }
 
@@ -267,9 +268,9 @@ export class ContextAnalyzer extends AnalyzerBase {
 
     if (effectiveTokens.length === 0) return null;
 
-    const avg = effectiveTokens.reduce((a, b) => a + b, 0) / effectiveTokens.length;
+    const avg = avgArray(effectiveTokens);
     const max = Math.max(...effectiveTokens);
-    const avgUtil = utilizationSamples.reduce((a, b) => a + b, 0) / utilizationSamples.length;
+    const avgUtil = avgArray(utilizationSamples);
     const peakUtil = Math.max(...utilizationSamples);
     const saturatedCount = utilizationSamples.filter(u => u >= CONTEXT_SATURATION_THRESHOLD).length;
     const saturation = Math.round((saturatedCount / utilizationSamples.length) * 1000) / 10;
@@ -393,7 +394,7 @@ export class ContextAnalyzer extends AnalyzerBase {
       .map(label => {
       const w = weekMap.get(label)!;
       const avgUtil = w.utils.length > 0
-        ? Math.round(w.utils.reduce((a, b) => a + b, 0) / w.utils.length * 10) / 10
+        ? Math.round(avgArray(w.utils) * 10) / 10
         : 0;
       return {
         label,
@@ -459,7 +460,7 @@ export class ContextAnalyzer extends AnalyzerBase {
       const utilMap = wsWeekUtils.get(ws.workspaceName)!;
       const data: (number | null)[] = Array<number | null>(weekLabels.length).fill(null);
       for (const [idx, vals] of utilMap) {
-        data[idx] = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10) / 10;
+        data[idx] = Math.round(avgArray(vals) * 10) / 10;
       }
       return { workspaceName: ws.workspaceName, data };
     });
@@ -474,7 +475,7 @@ export class ContextAnalyzer extends AnalyzerBase {
       const sessionTokens = this.estimateSessionTokens(s);
       if (sessionTokens.length < CONTEXT_MIN_TOKEN_REQUESTS) continue;
       const sessionCtx = this.estimateSessionContextWindow(s);
-      const avgUtil = sessionTokens.reduce((a, b) => a + b, 0) / sessionTokens.length / sessionCtx * 100;
+      const avgUtil = avgArray(sessionTokens) / sessionCtx * 100;
       if (avgUtil > thresholds.limitedUtilization) {
         bloatedSessions.push({ name: s.workspaceName, session: s, avgUtil });
       }
@@ -668,7 +669,7 @@ export class ContextAnalyzer extends AnalyzerBase {
     }
 
     const sessionCtx = this.estimateSessionContextWindow(session);
-    const avg = tokensWithData.reduce((a, b) => a + b, 0) / tokensWithData.length;
+    const avg = avgArray(tokensWithData);
     const max = Math.max(...tokensWithData);
     const avgUtil = (avg / sessionCtx) * 100;
     const peakUtil = (max / sessionCtx) * 100;
